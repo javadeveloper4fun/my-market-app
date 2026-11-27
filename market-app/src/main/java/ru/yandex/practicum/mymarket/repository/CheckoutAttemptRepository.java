@@ -1,5 +1,6 @@
 package ru.yandex.practicum.mymarket.repository;
 
+import java.util.Collection;
 import org.springframework.data.r2dbc.repository.Modifying;
 import org.springframework.data.r2dbc.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -64,6 +65,35 @@ public interface CheckoutAttemptRepository extends ReactiveCrudRepository<Checko
             @Param("paymentAmount") Long paymentAmount,
             @Param("paymentBalance") Long paymentBalance,
             @Param("expectedStatus") String expectedStatus);
+
+    /**
+     * Выполняет условный переход статуса с сохранением полезной нагрузки.
+     * Статус должен быть одним из переданных {@code expectedStatuses}.
+     *
+     * @param id             идентификатор попытки
+     * @param newStatus      новый статус
+     * @param newActiveId    новое значение active_user_id (null при финализации)
+     * @param orderId        идентификатор заказа или null
+     * @param paymentAmount  сумма оплаты или null
+     * @param paymentBalance баланс после оплаты или null
+     * @param expectedStatuses допустимые текущие статусы
+     * @return число обновлённых строк
+     */
+    @Modifying
+    @Query("UPDATE checkout_attempts SET status = :newStatus, active_user_id = :newActiveId, "
+            + "order_id = COALESCE(CAST(:orderId AS BIGINT), order_id), "
+            + "payment_amount = COALESCE(CAST(:paymentAmount AS BIGINT), payment_amount), "
+            + "payment_balance = COALESCE(CAST(:paymentBalance AS BIGINT), payment_balance), "
+            + "updated_at = CURRENT_TIMESTAMP "
+            + "WHERE id = :id AND status IN (:expectedStatuses)")
+    Mono<Integer> transitionStatus(
+            @Param("id") Long id,
+            @Param("newStatus") String newStatus,
+            @Param("newActiveId") Long newActiveId,
+            @Param("orderId") Long orderId,
+            @Param("paymentAmount") Long paymentAmount,
+            @Param("paymentBalance") Long paymentBalance,
+            @Param("expectedStatuses") Collection<String> expectedStatuses);
 
     /**
      * Привязывает заказ к попытке, если попытка ещё не привязана.

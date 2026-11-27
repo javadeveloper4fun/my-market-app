@@ -190,6 +190,57 @@ class OrderServiceTest extends DatabaseResetTest {
     }
 
     @Test
+    void markInvalidPaymentRequestTransitionsFromAwaitingAndTimeout() {
+        Item item = saveItem("Товар", "Описание", "1000");
+        cartItemRepository.save(new CartItem(item.getId(), 1, USER_ID)).block();
+        PreparedOrder prepared = orderService.prepareOrder(USER_ID).block();
+
+        long awaitingId = orderService
+                .createAwaitingOrder(prepared, USER_ID, "attempt-invalid-awaiting")
+                .block();
+        assertThat(orderService.markInvalidPaymentRequest(awaitingId).block()).isTrue();
+        assertThat(orderRepository.findById(awaitingId).block().getStatus())
+                .isEqualTo(Order.Status.INVALID_PAYMENT_REQUEST.name());
+
+        long timeoutId = orderService
+                .createAwaitingOrder(prepared, USER_ID, "attempt-invalid-timeout")
+                .block();
+        assertThat(orderService.markPaymentTimeout(timeoutId).block()).isTrue();
+        assertThat(orderService.markInvalidPaymentRequest(timeoutId).block()).isTrue();
+        assertThat(orderRepository.findById(timeoutId).block().getStatus())
+                .isEqualTo(Order.Status.INVALID_PAYMENT_REQUEST.name());
+    }
+
+    @Test
+    void markInsufficientFundsTransitionsFromPaymentTimeout() {
+        Item item = saveItem("Товар", "Описание", "1000");
+        cartItemRepository.save(new CartItem(item.getId(), 1, USER_ID)).block();
+        PreparedOrder prepared = orderService.prepareOrder(USER_ID).block();
+
+        long timeoutId = orderService
+                .createAwaitingOrder(prepared, USER_ID, "attempt-insufficient-timeout")
+                .block();
+        assertThat(orderService.markPaymentTimeout(timeoutId).block()).isTrue();
+        assertThat(orderService.markInsufficientFunds(timeoutId).block()).isTrue();
+        assertThat(orderRepository.findById(timeoutId).block().getStatus())
+                .isEqualTo(Order.Status.INSUFFICIENT_FUNDS.name());
+    }
+
+    @Test
+    void markInvalidPaymentRequestReturnsFalseWhenPaid() {
+        Item item = saveItem("Товар", "Описание", "1000");
+        cartItemRepository.save(new CartItem(item.getId(), 1, USER_ID)).block();
+        PreparedOrder prepared = orderService.prepareOrder(USER_ID).block();
+
+        long orderId = orderService
+                .createAwaitingOrder(prepared, USER_ID, "attempt-paid-invalid")
+                .block();
+        assertThat(orderService.finalizePaidOrder(orderId, USER_ID).block()).isTrue();
+        assertThat(orderService.markInvalidPaymentRequest(orderId).block()).isFalse();
+        assertThat(orderRepository.findById(orderId).block().getStatus()).isEqualTo(Order.Status.PAID.name());
+    }
+
+    @Test
     void prepareOrderThrowsWhenCartEmpty() {
         assertThatThrownBy(() -> orderService.prepareOrder(1L).block())
                 .isInstanceOf(EmptyCartException.class)

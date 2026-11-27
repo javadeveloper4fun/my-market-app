@@ -136,4 +136,68 @@ class CheckoutAttemptRepositoryPostgreSqlTest extends DatabaseResetTest {
         assertThat(unchanged.getPaymentAmount()).isEqualTo(3000L);
         assertThat(unchanged.getPaymentBalance()).isEqualTo(7000L);
     }
+
+    @Test
+    void transitionStatusHonorsMultipleExpectedStatusesOnRealPostgreSql() {
+        CheckoutAttempt saved = checkoutAttemptRepository
+                .save(new CheckoutAttempt("attempt-multi", USER_ID))
+                .block();
+
+        Integer updated = checkoutAttemptRepository
+                .transitionStatus(
+                        saved.getId(),
+                        CheckoutAttempt.Status.PAYMENT_TIMEOUT.name(),
+                        USER_ID,
+                        null,
+                        null,
+                        null,
+                        List.of(
+                                CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                CheckoutAttempt.Status.PAYMENT_TIMEOUT.name()))
+                .block();
+
+        assertThat(updated).isEqualTo(1);
+        CheckoutAttempt afterTimeout =
+                checkoutAttemptRepository.findById(saved.getId()).block();
+        assertThat(afterTimeout).isNotNull();
+        assertThat(afterTimeout.getStatus()).isEqualTo(CheckoutAttempt.Status.PAYMENT_TIMEOUT.name());
+        assertThat(afterTimeout.getActiveUserId()).isEqualTo(USER_ID);
+
+        Integer paidFromTimeout = checkoutAttemptRepository
+                .transitionStatus(
+                        saved.getId(),
+                        CheckoutAttempt.Status.PAID.name(),
+                        null,
+                        42L,
+                        3000L,
+                        7000L,
+                        List.of(
+                                CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                CheckoutAttempt.Status.PAYMENT_TIMEOUT.name()))
+                .block();
+
+        assertThat(paidFromTimeout).isEqualTo(1);
+
+        Integer staleUpdate = checkoutAttemptRepository
+                .transitionStatus(
+                        saved.getId(),
+                        CheckoutAttempt.Status.PAYMENT_TIMEOUT.name(),
+                        USER_ID,
+                        null,
+                        null,
+                        null,
+                        List.of(
+                                CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                CheckoutAttempt.Status.PAYMENT_TIMEOUT.name()))
+                .block();
+
+        assertThat(staleUpdate).isZero();
+        CheckoutAttempt unchanged =
+                checkoutAttemptRepository.findById(saved.getId()).block();
+        assertThat(unchanged).isNotNull();
+        assertThat(unchanged.getStatus()).isEqualTo(CheckoutAttempt.Status.PAID.name());
+        assertThat(unchanged.getOrderId()).isEqualTo(42L);
+        assertThat(unchanged.getPaymentAmount()).isEqualTo(3000L);
+        assertThat(unchanged.getPaymentBalance()).isEqualTo(7000L);
+    }
 }

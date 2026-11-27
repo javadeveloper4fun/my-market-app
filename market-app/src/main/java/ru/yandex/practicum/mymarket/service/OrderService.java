@@ -188,27 +188,52 @@ public class OrderService {
 
     /**
      * Отмечает ожидающий заказ как заказ с недостаточными средствами.
+     * Переход разрешён из {@code AWAITING_PAYMENT} или {@code PAYMENT_TIMEOUT}.
      *
      * @param orderId идентификатор заказа
-     * @return {@code true}, если статус переведён из AWAITING_PAYMENT
+     * @return {@code true}, если статус переведён
      */
     @Transactional
     public Mono<Boolean> markInsufficientFunds(long orderId) {
         return orderRepository
-                .transitionStatus(orderId, Status.INSUFFICIENT_FUNDS.name(), Status.AWAITING_PAYMENT.name())
+                .transitionStatus(
+                        orderId,
+                        Status.INSUFFICIENT_FUNDS.name(),
+                        List.of(Status.AWAITING_PAYMENT.name(), Status.PAYMENT_TIMEOUT.name()))
                 .map(updated -> updated != null && updated > 0);
     }
 
     /**
      * Отмечает ожидающий заказ как заказ с неопределённым результатом оплаты.
+     * Переход разрешён из {@code AWAITING_PAYMENT} или {@code PAYMENT_TIMEOUT}.
      *
      * @param orderId идентификатор заказа
-     * @return {@code true}, если статус переведён из AWAITING_PAYMENT
+     * @return {@code true}, если статус переведён
      */
     @Transactional
     public Mono<Boolean> markPaymentTimeout(long orderId) {
         return orderRepository
-                .transitionStatus(orderId, Status.PAYMENT_TIMEOUT.name(), Status.AWAITING_PAYMENT.name())
+                .transitionStatus(
+                        orderId,
+                        Status.PAYMENT_TIMEOUT.name(),
+                        List.of(Status.AWAITING_PAYMENT.name(), Status.PAYMENT_TIMEOUT.name()))
+                .map(updated -> updated != null && updated > 0);
+    }
+
+    /**
+     * Отмечает ожидающий заказ как заказ с некорректным платёжным запросом.
+     * Переход разрешён из {@code AWAITING_PAYMENT} или {@code PAYMENT_TIMEOUT}.
+     *
+     * @param orderId идентификатор заказа
+     * @return {@code true}, если статус переведён
+     */
+    @Transactional
+    public Mono<Boolean> markInvalidPaymentRequest(long orderId) {
+        return orderRepository
+                .transitionStatus(
+                        orderId,
+                        Status.INVALID_PAYMENT_REQUEST.name(),
+                        List.of(Status.AWAITING_PAYMENT.name(), Status.PAYMENT_TIMEOUT.name()))
                 .map(updated -> updated != null && updated > 0);
     }
 

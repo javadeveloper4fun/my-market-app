@@ -3,6 +3,7 @@ package ru.yandex.practicum.mymarket.repository;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -127,6 +128,50 @@ class CheckoutAttemptRepositoryTest extends DatabaseResetTest {
         assertThat(unchanged.getOrderId()).isEqualTo(42L);
         assertThat(unchanged.getPaymentAmount()).isEqualTo(3000L);
         assertThat(unchanged.getPaymentBalance()).isEqualTo(7000L);
+    }
+
+    @Test
+    void transitionStatusHonorsMultipleExpectedStatuses() {
+        CheckoutAttempt saved = checkoutAttemptRepository
+                .save(new CheckoutAttempt("attempt-2", USER_ID))
+                .block();
+
+        Integer updated = checkoutAttemptRepository
+                .transitionStatus(
+                        saved.getId(),
+                        CheckoutAttempt.Status.PAYMENT_TIMEOUT.name(),
+                        USER_ID,
+                        null,
+                        null,
+                        null,
+                        List.of(
+                                CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                CheckoutAttempt.Status.PAYMENT_TIMEOUT.name()))
+                .block();
+
+        assertThat(updated).isEqualTo(1);
+        CheckoutAttempt refreshed =
+                checkoutAttemptRepository.findById(saved.getId()).block();
+        assertThat(refreshed).isNotNull();
+        assertThat(refreshed.getStatus()).isEqualTo(CheckoutAttempt.Status.PAYMENT_TIMEOUT.name());
+        assertThat(refreshed.getActiveUserId()).isEqualTo(USER_ID);
+
+        Integer noMatch = checkoutAttemptRepository
+                .transitionStatus(
+                        saved.getId(),
+                        CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST.name(),
+                        null,
+                        null,
+                        null,
+                        null,
+                        List.of(CheckoutAttempt.Status.AWAITING_PAYMENT.name()))
+                .block();
+
+        assertThat(noMatch).isZero();
+        CheckoutAttempt unchanged =
+                checkoutAttemptRepository.findById(saved.getId()).block();
+        assertThat(unchanged).isNotNull();
+        assertThat(unchanged.getStatus()).isEqualTo(CheckoutAttempt.Status.PAYMENT_TIMEOUT.name());
     }
 
     @Test
