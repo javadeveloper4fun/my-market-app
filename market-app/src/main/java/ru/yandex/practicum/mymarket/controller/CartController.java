@@ -94,6 +94,9 @@ public class CartController {
         if ("attempt-conflict".equals(paymentError)) {
             return "Другая покупка уже оформляется. Повторите попытку позже.";
         }
+        if ("checkout-retry".equals(paymentError)) {
+            return "Не удалось подготовить заказ. Повторите покупку.";
+        }
         return null;
     }
 }

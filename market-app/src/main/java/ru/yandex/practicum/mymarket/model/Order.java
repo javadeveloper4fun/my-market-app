@@ -34,10 +34,14 @@ import org.springframework.data.relational.core.mapping.Table;
  *
  * <p>Статус заказа отражает этап оплаты: {@code AWAITING_PAYMENT} до ответа
  * платежей, {@code PAID} после успешного списания, {@code INSUFFICIENT_FUNDS}
- * при отказе и {@code PAYMENT_TIMEOUT}, если ответ о списании не получен.
- * Повтор с тем же идентификатором попытки может перевести заказ из
- * {@code PAYMENT_TIMEOUT} в {@code PAID} без повторного списания. Legacy-заказы,
- * созданные до введения статусов, считаются оплаченными ({@code PAID} по умолчанию).
+ * при отказе и {@code INVALID_PAYMENT_REQUEST} при некорректном платёжном запросе,
+ * {@code PAYMENT_TIMEOUT}, если ответ о списании не получен.
+ * Терминальные статусы: {@code INSUFFICIENT_FUNDS} и {@code INVALID_PAYMENT_REQUEST}
+ * означают завершенный отказ; они разрешены из {@code AWAITING_PAYMENT} и
+ * {@code PAYMENT_TIMEOUT}, но не из {@code PAID}. Повтор с тем же идентификатором
+ * попытки может перевести заказ из {@code PAYMENT_TIMEOUT} в {@code PAID} без
+ * повторного списания. Legacy-заказы, созданные до введения статусов, считаются
+ * оплаченными ({@code PAID} по умолчанию).
  */
 @Table("orders")
 @NoArgsConstructor
@@ -54,7 +58,9 @@ public class Order {
         /** Недостаточно средств для оплаты. */
         INSUFFICIENT_FUNDS,
         /** Платёжный шлюз был недоступен. */
-        PAYMENT_TIMEOUT
+        PAYMENT_TIMEOUT,
+        /** Некорректный платёжный запрос (отклонён платёжным сервисом). */
+        INVALID_PAYMENT_REQUEST,
     }
 
     @Id
