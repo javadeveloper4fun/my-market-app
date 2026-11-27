@@ -145,6 +145,16 @@ public class OrderService {
     }
 
     /**
+     * Находит заказ по идентификатору попытки оформления.
+     *
+     * @param attemptId идентификатор попытки
+     * @return заказ или пустой результат
+     */
+    public Mono<Order> findByAttemptId(String attemptId) {
+        return orderRepository.findByAttemptId(attemptId);
+    }
+
+    /**
      * Создаёт заказ до платежа: он остаётся в базе при отказе или таймауте.
      *
      * @param prepared  подготовленный заказ

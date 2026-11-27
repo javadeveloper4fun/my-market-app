@@ -42,16 +42,19 @@ public class CheckoutService {
 
     private final OrderService orderService;
     private final CheckoutAttemptRepository checkoutAttemptRepository;
+    private final CheckoutPreparationService checkoutPreparationService;
     private final PaymentsGateway paymentsGateway;
     private final CurrentUserProvider currentUserProvider;
 
     public CheckoutService(
             OrderService orderService,
             CheckoutAttemptRepository checkoutAttemptRepository,
+            CheckoutPreparationService checkoutPreparationService,
             PaymentsGateway paymentsGateway,
             CurrentUserProvider currentUserProvider) {
         this.orderService = orderService;
         this.checkoutAttemptRepository = checkoutAttemptRepository;
+        this.checkoutPreparationService = checkoutPreparationService;
         this.paymentsGateway = paymentsGateway;
         this.currentUserProvider = currentUserProvider;
     }
@@ -82,12 +85,10 @@ public class CheckoutService {
         return orderService.prepareOrder(user.getId()).flatMap(prepared -> {
             CheckoutAttempt attempt = new CheckoutAttempt(attemptId, user.getId());
             attempt.setPaymentAmount(prepared.total());
-            return checkoutAttemptRepository
-                    .save(attempt)
-                    .flatMap(saved -> orderService
-                            .createAwaitingOrder(prepared, user.getId(), attemptId)
-                            .flatMap(orderId -> attachOrder(saved, orderId))
-                            .flatMap(orderId -> payAndFinish(user, saved, orderId, prepared.total())))
+            return checkoutPreparationService
+                    .prepare(attempt, prepared, user.getId())
+                    .flatMap(preparation ->
+                            payAndFinish(user, preparation.attempt(), preparation.orderId(), prepared.total()))
                     .onErrorResume(DuplicateKeyException.class, error -> handleDuplicate(user, attempt, error));
         });
     }
@@ -134,21 +135,6 @@ public class CheckoutService {
                         return Mono.error(new AttemptConflictException("Checkout amount has changed"));
                     }
                     return payAndFinish(user, existing, existing.getOrderId(), prepared.total());
-                });
-    }
-
-    private Mono<Long> attachOrder(CheckoutAttempt attempt, Long orderId) {
-        return checkoutAttemptRepository
-                .attachOrderIfNull(attempt.getId(), orderId)
-                .flatMap(updated -> {
-                    if (updated != null && updated > 0) {
-                        return Mono.just(orderId);
-                    }
-                    return checkoutAttemptRepository
-                            .findById(attempt.getId())
-                            .flatMap(fresh -> Objects.equals(fresh.getOrderId(), orderId)
-                                    ? Mono.just(orderId)
-                                    : Mono.error(new AttemptConflictException("Checkout attempt has another order")));
                 });
     }
 

@@ -29,12 +29,16 @@ import ru.yandex.practicum.mymarket.payments.PaymentsGateway;
 import ru.yandex.practicum.mymarket.payments.PaymentsUnavailableException;
 import ru.yandex.practicum.mymarket.repository.CheckoutAttemptRepository;
 import ru.yandex.practicum.mymarket.security.CurrentUserProvider;
+import ru.yandex.practicum.mymarket.service.CheckoutPreparationService.CheckoutPreparation;
 
 @ExtendWith(MockitoExtension.class)
 class CheckoutServiceTest {
 
     @Mock
     private OrderService orderService;
+
+    @Mock
+    private CheckoutPreparationService checkoutPreparationService;
 
     @Mock
     private CheckoutAttemptRepository checkoutAttemptRepository;
@@ -54,14 +58,10 @@ class CheckoutServiceTest {
         PreparedOrder prepared = preparedOrder();
         stubCurrentUser(user);
         when(orderService.prepareOrder(1L)).thenReturn(Mono.just(prepared));
-        when(checkoutAttemptRepository.save(any(CheckoutAttempt.class))).thenAnswer(invocation -> {
-            CheckoutAttempt attempt = invocation.getArgument(0);
-            attempt.setId(1L);
-            return Mono.just(attempt);
-        });
-        when(orderService.createAwaitingOrder(eq(prepared), eq(1L), anyString()))
-                .thenReturn(Mono.just(42L));
-        when(checkoutAttemptRepository.attachOrderIfNull(anyLong(), anyLong())).thenReturn(Mono.just(1));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-1", 1L);
+        attempt.setId(1L);
+        when(checkoutPreparationService.prepare(any(CheckoutAttempt.class), any(PreparedOrder.class), eq(1L)))
+                .thenReturn(Mono.just(new CheckoutPreparation(attempt, 42L)));
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.just(new PaymentResult(2000L, 8000L)));
         when(orderService.finalizePaidOrder(42L, 1L)).thenReturn(Mono.just(true));
@@ -72,7 +72,6 @@ class CheckoutServiceTest {
         assertThat(result).isNotNull();
         assertThat(result.orderId()).isEqualTo(42L);
         assertThat(result.attemptId()).isNotBlank();
-        verify(orderService).createAwaitingOrder(eq(prepared), eq(1L), anyString());
         verify(paymentsGateway).pay(eq(1L), eq(2000L), anyString());
         verify(orderService).finalizePaidOrder(42L, 1L);
         verify(checkoutAttemptRepository)
@@ -81,8 +80,8 @@ class CheckoutServiceTest {
                         eq(CheckoutAttempt.Status.PAID.name()),
                         nullable(Long.class),
                         nullable(Long.class),
-                        eq(2000L),
-                        eq(8000L),
+                        nullable(Long.class),
+                        nullable(Long.class),
                         eq(CheckoutAttempt.Status.AWAITING_PAYMENT.name()));
     }
 
@@ -92,14 +91,10 @@ class CheckoutServiceTest {
         PreparedOrder prepared = preparedOrder();
         stubCurrentUser(user);
         when(orderService.prepareOrder(1L)).thenReturn(Mono.just(prepared));
-        when(checkoutAttemptRepository.save(any(CheckoutAttempt.class))).thenAnswer(invocation -> {
-            CheckoutAttempt attempt = invocation.getArgument(0);
-            attempt.setId(1L);
-            return Mono.just(attempt);
-        });
-        when(orderService.createAwaitingOrder(eq(prepared), eq(1L), anyString()))
-                .thenReturn(Mono.just(42L));
-        when(checkoutAttemptRepository.attachOrderIfNull(anyLong(), anyLong())).thenReturn(Mono.just(1));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-1", 1L);
+        attempt.setId(1L);
+        when(checkoutPreparationService.prepare(any(CheckoutAttempt.class), any(PreparedOrder.class), eq(1L)))
+                .thenReturn(Mono.just(new CheckoutPreparation(attempt, 42L)));
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.error(new InsufficientFundsException()));
         when(orderService.markInsufficientFunds(42L)).thenReturn(Mono.just(true));
@@ -107,7 +102,6 @@ class CheckoutServiceTest {
 
         assertThatThrownBy(() -> checkoutService.checkout(null).block()).isInstanceOf(InsufficientFundsException.class);
 
-        verify(orderService).createAwaitingOrder(eq(prepared), eq(1L), anyString());
         verify(orderService).markInsufficientFunds(42L);
         verify(orderService, never()).finalizePaidOrder(anyLong(), anyLong());
         verify(checkoutAttemptRepository)
@@ -127,14 +121,10 @@ class CheckoutServiceTest {
         PreparedOrder prepared = preparedOrder();
         stubCurrentUser(user);
         when(orderService.prepareOrder(1L)).thenReturn(Mono.just(prepared));
-        when(checkoutAttemptRepository.save(any(CheckoutAttempt.class))).thenAnswer(invocation -> {
-            CheckoutAttempt attempt = invocation.getArgument(0);
-            attempt.setId(1L);
-            return Mono.just(attempt);
-        });
-        when(orderService.createAwaitingOrder(eq(prepared), eq(1L), anyString()))
-                .thenReturn(Mono.just(42L));
-        when(checkoutAttemptRepository.attachOrderIfNull(anyLong(), anyLong())).thenReturn(Mono.just(1));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-1", 1L);
+        attempt.setId(1L);
+        when(checkoutPreparationService.prepare(any(CheckoutAttempt.class), any(PreparedOrder.class), eq(1L)))
+                .thenReturn(Mono.just(new CheckoutPreparation(attempt, 42L)));
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.error(new InvalidPaymentRequestException("bad amount")));
         when(orderService.markInsufficientFunds(42L)).thenReturn(Mono.just(true));
@@ -157,22 +147,17 @@ class CheckoutServiceTest {
     }
 
     @Test
-    void doesNotCallPaymentsWhenOrderCreationFails() {
+    void doesNotCallPaymentsWhenPreparationFails() {
         User user = user(1L);
         PreparedOrder prepared = preparedOrder();
         stubCurrentUser(user);
         when(orderService.prepareOrder(1L)).thenReturn(Mono.just(prepared));
-        when(checkoutAttemptRepository.save(any(CheckoutAttempt.class))).thenAnswer(invocation -> {
-            CheckoutAttempt attempt = invocation.getArgument(0);
-            attempt.setId(1L);
-            return Mono.just(attempt);
-        });
-        when(orderService.createAwaitingOrder(eq(prepared), eq(1L), anyString()))
-                .thenReturn(Mono.error(new IllegalStateException("order insert failed")));
+        when(checkoutPreparationService.prepare(any(CheckoutAttempt.class), any(PreparedOrder.class), eq(1L)))
+                .thenReturn(Mono.error(new IllegalStateException("preparation failed")));
 
         assertThatThrownBy(() -> checkoutService.checkout(null).block())
                 .isInstanceOf(IllegalStateException.class)
-                .hasMessage("order insert failed");
+                .hasMessage("preparation failed");
 
         verify(paymentsGateway, never()).pay(anyLong(), anyLong(), anyString());
         verify(orderService, never()).markInsufficientFunds(anyLong());
@@ -194,14 +179,10 @@ class CheckoutServiceTest {
         PreparedOrder prepared = preparedOrder();
         stubCurrentUser(user);
         when(orderService.prepareOrder(1L)).thenReturn(Mono.just(prepared));
-        when(checkoutAttemptRepository.save(any(CheckoutAttempt.class))).thenAnswer(invocation -> {
-            CheckoutAttempt attempt = invocation.getArgument(0);
-            attempt.setId(1L);
-            return Mono.just(attempt);
-        });
-        when(orderService.createAwaitingOrder(eq(prepared), eq(1L), anyString()))
-                .thenReturn(Mono.just(42L));
-        when(checkoutAttemptRepository.attachOrderIfNull(anyLong(), anyLong())).thenReturn(Mono.just(1));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-1", 1L);
+        attempt.setId(1L);
+        when(checkoutPreparationService.prepare(any(CheckoutAttempt.class), any(PreparedOrder.class), eq(1L)))
+                .thenReturn(Mono.just(new CheckoutPreparation(attempt, 42L)));
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.error(new PaymentsUnavailableException("connection refused")));
         when(orderService.markPaymentTimeout(42L)).thenReturn(Mono.just(true));
@@ -231,14 +212,10 @@ class CheckoutServiceTest {
         PreparedOrder prepared = preparedOrder();
         stubCurrentUser(user);
         when(orderService.prepareOrder(1L)).thenReturn(Mono.just(prepared));
-        when(checkoutAttemptRepository.save(any(CheckoutAttempt.class))).thenAnswer(invocation -> {
-            CheckoutAttempt attempt = invocation.getArgument(0);
-            attempt.setId(1L);
-            return Mono.just(attempt);
-        });
-        when(orderService.createAwaitingOrder(eq(prepared), eq(1L), anyString()))
-                .thenReturn(Mono.just(42L));
-        when(checkoutAttemptRepository.attachOrderIfNull(anyLong(), anyLong())).thenReturn(Mono.just(1));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-1", 1L);
+        attempt.setId(1L);
+        when(checkoutPreparationService.prepare(any(CheckoutAttempt.class), any(PreparedOrder.class), eq(1L)))
+                .thenReturn(Mono.just(new CheckoutPreparation(attempt, 42L)));
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.error(new PaymentsUnavailableException("connection refused")));
         when(orderService.markPaymentTimeout(42L)).thenReturn(Mono.error(new IllegalStateException("db down")));
@@ -281,7 +258,6 @@ class CheckoutServiceTest {
         assertThat(result.orderId()).isEqualTo(42L);
         assertThat(result.attemptId()).isEqualTo("attempt-9");
         verify(orderService, never()).prepareOrder(1L);
-        verify(orderService, never()).createAwaitingOrder(any(), anyLong(), anyString());
         verify(paymentsGateway).pay(1L, 2000L, "attempt-9");
     }
 
@@ -291,14 +267,10 @@ class CheckoutServiceTest {
         PreparedOrder prepared = preparedOrder();
         stubCurrentUser(user);
         when(orderService.prepareOrder(1L)).thenReturn(Mono.just(prepared));
-        when(checkoutAttemptRepository.save(any(CheckoutAttempt.class))).thenAnswer(invocation -> {
-            CheckoutAttempt attempt = invocation.getArgument(0);
-            attempt.setId(1L);
-            return Mono.just(attempt);
-        });
-        when(orderService.createAwaitingOrder(eq(prepared), eq(1L), anyString()))
-                .thenReturn(Mono.just(42L));
-        when(checkoutAttemptRepository.attachOrderIfNull(anyLong(), anyLong())).thenReturn(Mono.just(1));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-1", 1L);
+        attempt.setId(1L);
+        when(checkoutPreparationService.prepare(any(CheckoutAttempt.class), any(PreparedOrder.class), eq(1L)))
+                .thenReturn(Mono.just(new CheckoutPreparation(attempt, 42L)));
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.just(new PaymentResult(2000L, 8000L)));
         when(orderService.finalizePaidOrder(42L, 1L)).thenReturn(Mono.error(new IllegalStateException("db down")));
