@@ -23,7 +23,6 @@ import ru.yandex.practicum.mymarket.model.CheckoutAttempt;
 import ru.yandex.practicum.mymarket.model.Order;
 import ru.yandex.practicum.mymarket.model.OrderItem;
 import ru.yandex.practicum.mymarket.model.User;
-import ru.yandex.practicum.mymarket.payments.AttemptConflictException;
 import ru.yandex.practicum.mymarket.payments.CheckoutRestartException;
 import ru.yandex.practicum.mymarket.payments.InsufficientFundsException;
 import ru.yandex.practicum.mymarket.payments.InvalidPaymentRequestException;
@@ -315,19 +314,44 @@ class CheckoutServiceTest {
     }
 
     @Test
-    void rejectsResumeWhenOrderMissingButPaymentResultExists() {
+    void marksAttemptAsManualReviewWhenOrderMissingButPaymentExists() {
         User user = user(1L);
         stubCurrentUser(user);
-        CheckoutAttempt existing = new CheckoutAttempt("attempt-9", 1L);
-        existing.setId(1L);
-        existing.setStatus(CheckoutAttempt.Status.AWAITING_PAYMENT.name());
-        existing.setPaymentAmount(2000L);
-        existing.setPaymentBalance(8000L);
-        when(checkoutAttemptRepository.findByAttemptId("attempt-9")).thenReturn(Mono.just(existing));
-        when(orderService.findByAttemptId("attempt-9")).thenReturn(Mono.empty());
+        CheckoutAttempt existing =
+                attempt(1L, "attempt-legacy", 1L, CheckoutAttempt.Status.AWAITING_PAYMENT, null, 2000L);
+        existing.setPaymentBalance(2000L);
 
-        assertThatThrownBy(() -> checkoutService.checkout("attempt-9").block())
-                .isInstanceOf(AttemptConflictException.class);
+        when(checkoutAttemptRepository.findByAttemptId("attempt-legacy")).thenReturn(Mono.just(existing));
+        when(orderService.findByAttemptId("attempt-legacy")).thenReturn(Mono.empty());
+        when(checkoutAttemptRepository.transitionStatus(
+                        eq(1L),
+                        eq(CheckoutAttempt.Status.MANUAL_REVIEW.name()),
+                        nullable(Long.class),
+                        nullable(Long.class),
+                        nullable(Long.class),
+                        nullable(Long.class),
+                        eq(List.of(
+                                CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                CheckoutAttempt.Status.PAYMENT_TIMEOUT.name()))))
+                .thenReturn(Mono.just(1));
+
+        assertThatThrownBy(() -> checkoutService.checkout("attempt-legacy").block())
+                .isInstanceOfSatisfying(CheckoutRestartException.class, error -> {
+                    assertThat(error.getErrorCode()).isEqualTo("manual-review-required");
+                    assertThat(error.getAttemptId()).isEqualTo("attempt-legacy");
+                });
+
+        verify(checkoutAttemptRepository)
+                .transitionStatus(
+                        eq(1L),
+                        eq(CheckoutAttempt.Status.MANUAL_REVIEW.name()),
+                        nullable(Long.class),
+                        nullable(Long.class),
+                        nullable(Long.class),
+                        nullable(Long.class),
+                        eq(List.of(
+                                CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                CheckoutAttempt.Status.PAYMENT_TIMEOUT.name())));
     }
 
     @Test

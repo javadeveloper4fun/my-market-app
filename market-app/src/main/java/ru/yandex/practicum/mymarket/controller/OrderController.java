@@ -115,7 +115,11 @@ public class OrderController {
                 })
                 .onErrorResume(CheckoutRestartException.class, e -> {
                     LOG.warn("Покупка прервана, подготовка не завершена: {}", e.getErrorCode());
-                    return Mono.just("redirect:/cart/items?paymentError=" + e.getErrorCode());
+                    String redirect = "redirect:/cart/items?paymentError=" + e.getErrorCode();
+                    if ("manual-review-required".equals(e.getErrorCode()) && e.getAttemptId() != null) {
+                        redirect += "&attemptId=" + e.getAttemptId();
+                    }
+                    return Mono.just(redirect);
                 });
     }
 }

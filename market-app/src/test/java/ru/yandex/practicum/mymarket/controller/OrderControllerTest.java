@@ -25,6 +25,7 @@ import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.dto.ItemDto;
 import ru.yandex.practicum.mymarket.dto.OrderDto;
 import ru.yandex.practicum.mymarket.payments.AttemptConflictException;
+import ru.yandex.practicum.mymarket.payments.CheckoutRestartException;
 import ru.yandex.practicum.mymarket.payments.InsufficientFundsException;
 import ru.yandex.practicum.mymarket.payments.InvalidPaymentRequestException;
 import ru.yandex.practicum.mymarket.payments.PaymentsUnavailableException;
@@ -256,6 +257,20 @@ class OrderControllerTest {
                 .is3xxRedirection()
                 .expectHeader()
                 .location("/cart/items?paymentError=payments-unavailable&attemptId=attempt-9");
+    }
+
+    @Test
+    void buyRedirectsWithAttemptIdForManualReview() {
+        when(checkoutService.checkout(nullable(String.class)))
+                .thenReturn(Mono.error(new CheckoutRestartException("attempt-123", "manual-review-required", null)));
+
+        authed().post()
+                .uri("/buy")
+                .exchange()
+                .expectStatus()
+                .is3xxRedirection()
+                .expectHeader()
+                .location("/cart/items?paymentError=manual-review-required&attemptId=attempt-123");
     }
 
     @Test

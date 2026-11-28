@@ -275,6 +275,35 @@ class CartControllerTest {
                 .value(html -> assertThat(html).contains("Не удалось подготовить заказ. Повторите покупку."));
     }
 
+    @Test
+    void getCartShowsMessageFromManualReviewRedirect() {
+        CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+
+        authed().get()
+                .uri("/cart/items?paymentError=manual-review-required&attemptId=attempt-123")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .value(html ->
+                        assertThat(html).contains("Обратитесь в поддержку").contains("attempt-123"));
+    }
+
+    @Test
+    void getCartDoesNotPassAttemptIdToModelForManualReview() {
+        CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        CartController controller = new CartController(cartService, cartPageService, currentUserProvider);
+        ExtendedModelMap model = new ExtendedModelMap();
+
+        controller.getCart(model, "manual-review-required", "attempt-123").block();
+
+        assertThat(model.get("attemptId")).isNull();
+        assertThat(model.get("paymentMessage"))
+                .isEqualTo("Произошла ошибка при оформлении. Обратитесь в поддержку, указав код попытки: attempt-123.");
+    }
+
     @TestConfiguration
     @EnableWebFluxSecurity
     static class TestSecurityConfig {

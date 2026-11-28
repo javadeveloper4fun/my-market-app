@@ -147,8 +147,32 @@ public class CheckoutService {
                             }))
                     .switchIfEmpty(Mono.defer(() -> {
                         if (existing.getPaymentBalance() != null) {
-                            return Mono.error(
-                                    new AttemptConflictException("Checkout attempt has payment result without order"));
+                            LOG.error(
+                                    "MANUAL_REVIEW_REQUIRED: attemptId={}, userId={}, paymentAmount={}, "
+                                            + "paymentBalance={}",
+                                    existing.getAttemptId(),
+                                    existing.getUserId(),
+                                    existing.getPaymentAmount(),
+                                    existing.getPaymentBalance());
+                            return checkoutAttemptRepository
+                                    .transitionStatus(
+                                            existing.getId(),
+                                            CheckoutAttempt.Status.MANUAL_REVIEW.name(),
+                                            null,
+                                            null,
+                                            null,
+                                            null,
+                                            List.of(
+                                                    CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                                    CheckoutAttempt.Status.PAYMENT_TIMEOUT.name()))
+                                    .flatMap(updated -> {
+                                        if (updated == null || updated == 0) {
+                                            return Mono.error(new AttemptConflictException(
+                                                    "Checkout attempt is no longer resumable"));
+                                        }
+                                        return Mono.error(new CheckoutRestartException(
+                                                existing.getAttemptId(), "manual-review-required", null));
+                                    });
                         }
                         return checkoutAttemptRepository
                                 .transitionStatus(

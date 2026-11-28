@@ -74,11 +74,12 @@ public class CartController {
         model.addAttribute("balance", view.balance());
         model.addAttribute("canPay", view.canPay());
         model.addAttribute("insufficientFunds", view.insufficientFunds());
-        model.addAttribute("attemptId", attemptId);
-        model.addAttribute("paymentMessage", paymentMessage(view, paymentError));
+        String attemptIdForForm = "manual-review-required".equals(paymentError) ? null : attemptId;
+        model.addAttribute("attemptId", attemptIdForForm);
+        model.addAttribute("paymentMessage", paymentMessage(view, paymentError, attemptId));
     }
 
-    private String paymentMessage(CartView view, String paymentError) {
+    private String paymentMessage(CartView view, String paymentError, String attemptId) {
         if (view.paymentError() != null) {
             return view.paymentError();
         }
@@ -96,6 +97,13 @@ public class CartController {
         }
         if ("checkout-retry".equals(paymentError)) {
             return "Не удалось подготовить заказ. Повторите покупку.";
+        }
+        if ("manual-review-required".equals(paymentError)) {
+            String message = "Произошла ошибка при оформлении. Обратитесь в поддержку";
+            if (attemptId != null && !attemptId.isBlank()) {
+                message += ", указав код попытки: " + attemptId;
+            }
+            return message + ".";
         }
         return null;
     }

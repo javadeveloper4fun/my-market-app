@@ -19,13 +19,15 @@ import org.springframework.data.relational.core.mapping.Table;
  * активной: повтор той же кнопки продолжает её с тем же attemptId.
  *
  * <p>Терминальные статусы: {@code PAID}, {@code INSUFFICIENT_FUNDS},
- * {@code INVALID_PAYMENT_REQUEST} и {@code PREPARATION_FAILED}. Первые три
- * означают завершённую оплату или отказ и имеют связанный заказ;
- * {@code PREPARATION_FAILED} заказа не имеет — это восстановление после
- * неудачной подготовки, после которого {@code active_user_id} обнуляется и
- * новая покупка снова разрешена. Переходы в отказ разрешены из
- * {@code AWAITING_PAYMENT} и {@code PAYMENT_TIMEOUT}; {@code PAID} в отказ
- * не переводится.
+ * {@code INVALID_PAYMENT_REQUEST}, {@code PREPARATION_FAILED} и
+ * {@code MANUAL_REVIEW}. Первые три означают завершённую оплату или отказ и
+ * имеют связанный заказ; {@code PREPARATION_FAILED} заказа не имеет — это
+ * восстановление после неудачной подготовки, после которого
+ * {@code active_user_id} обнуляется и новая покупка снова разрешена.
+ * {@code MANUAL_REVIEW} означает, что оплата прошла, но заказ не найден:
+ * попытка закрывается, {@code active_user_id} обнуляется, а случай передаётся
+ * в ручную проверку. Переходы в отказ разрешены из {@code AWAITING_PAYMENT}
+ * и {@code PAYMENT_TIMEOUT}; {@code PAID} в отказ не переводится.
  *
  * <p>Все переходы статуса выполняются условным UPDATE
  * {@code WHERE id = :id AND status = :expectedStatus} (оптимистичный CAS),
@@ -51,6 +53,8 @@ public class CheckoutAttempt {
         INVALID_PAYMENT_REQUEST,
         /** Подготовка покупки не завершилась (заказ не создан). */
         PREPARATION_FAILED,
+        /** Ручная проверка: оплата прошла, но заказа нет. */
+        MANUAL_REVIEW,
     }
 
     @Id
