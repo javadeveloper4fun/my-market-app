@@ -105,7 +105,19 @@ public class CheckoutFinalizationService {
             long orderId, Long attemptId, Long userId, Order.Status orderStatus, CheckoutAttempt.Status attemptStatus) {
         return orderService
                 .markFailure(orderId, orderStatus.name())
-                .flatMap(orderUpdated -> checkoutAttemptRepository
+                .flatMap(orderUpdated -> {
+                    if (orderUpdated == null || !Boolean.TRUE.equals(orderUpdated)) {
+                        return orderRepository.findById(orderId).flatMap(order -> {
+                            if (Order.Status.PAID.name().equals(order.getStatus())) {
+                                return Mono.error(
+                                        new AttemptConflictException("Order already paid, cannot convert to refusal"));
+                            }
+                            return Mono.empty();
+                        });
+                    }
+                    return Mono.empty();
+                })
+                .then(checkoutAttemptRepository
                         .transitionStatus(
                                 attemptId,
                                 attemptStatus.name(),

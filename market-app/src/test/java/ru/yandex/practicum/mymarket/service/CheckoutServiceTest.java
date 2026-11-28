@@ -330,6 +330,73 @@ class CheckoutServiceTest {
                 .isInstanceOf(AttemptConflictException.class);
     }
 
+    @Test
+    void timeoutThenInsufficientFunds() {
+        User user = user(1L);
+        PreparedOrder prepared = preparedOrder();
+        stubCurrentUser(user);
+        CheckoutAttempt existing = new CheckoutAttempt("attempt-9", 1L);
+        existing.setId(1L);
+        existing.setStatus(CheckoutAttempt.Status.PAYMENT_TIMEOUT.name());
+        existing.setOrderId(42L);
+        existing.setPaymentAmount(2000L);
+        when(checkoutAttemptRepository.findByAttemptId("attempt-9")).thenReturn(Mono.just(existing));
+        when(orderService.prepareRetryOrder(42L, 1L, "attempt-9")).thenReturn(Mono.just(prepared));
+        when(paymentsGateway.pay(1L, 2000L, "attempt-9")).thenReturn(Mono.error(new InsufficientFundsException()));
+        when(checkoutFinalizationService.finishFailure(
+                        eq(42L),
+                        eq(1L),
+                        eq(1L),
+                        eq(Order.Status.INSUFFICIENT_FUNDS),
+                        eq(CheckoutAttempt.Status.INSUFFICIENT_FUNDS)))
+                .thenReturn(Mono.empty());
+
+        assertThatThrownBy(() -> checkoutService.checkout("attempt-9").block())
+                .isInstanceOf(InsufficientFundsException.class);
+
+        verify(checkoutFinalizationService)
+                .finishFailure(
+                        eq(42L),
+                        eq(1L),
+                        eq(1L),
+                        eq(Order.Status.INSUFFICIENT_FUNDS),
+                        eq(CheckoutAttempt.Status.INSUFFICIENT_FUNDS));
+    }
+
+    @Test
+    void timeoutThenInvalidPaymentRequest() {
+        User user = user(1L);
+        PreparedOrder prepared = preparedOrder();
+        stubCurrentUser(user);
+        CheckoutAttempt existing = new CheckoutAttempt("attempt-9", 1L);
+        existing.setId(1L);
+        existing.setStatus(CheckoutAttempt.Status.PAYMENT_TIMEOUT.name());
+        existing.setOrderId(42L);
+        existing.setPaymentAmount(2000L);
+        when(checkoutAttemptRepository.findByAttemptId("attempt-9")).thenReturn(Mono.just(existing));
+        when(orderService.prepareRetryOrder(42L, 1L, "attempt-9")).thenReturn(Mono.just(prepared));
+        when(paymentsGateway.pay(1L, 2000L, "attempt-9"))
+                .thenReturn(Mono.error(new InvalidPaymentRequestException("bad amount")));
+        when(checkoutFinalizationService.finishFailure(
+                        eq(42L),
+                        eq(1L),
+                        eq(1L),
+                        eq(Order.Status.INVALID_PAYMENT_REQUEST),
+                        eq(CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST)))
+                .thenReturn(Mono.empty());
+
+        assertThatThrownBy(() -> checkoutService.checkout("attempt-9").block())
+                .isInstanceOf(InvalidPaymentRequestException.class);
+
+        verify(checkoutFinalizationService)
+                .finishFailure(
+                        eq(42L),
+                        eq(1L),
+                        eq(1L),
+                        eq(Order.Status.INVALID_PAYMENT_REQUEST),
+                        eq(CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST));
+    }
+
     private void stubCurrentUser(User user) {
         when(currentUserProvider.getCurrentUser()).thenReturn(Mono.just(user));
     }
