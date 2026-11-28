@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.payments.AttemptConflictException;
+import ru.yandex.practicum.mymarket.payments.CheckoutRestartException;
 import ru.yandex.practicum.mymarket.payments.InsufficientFundsException;
 import ru.yandex.practicum.mymarket.payments.InvalidPaymentRequestException;
 import ru.yandex.practicum.mymarket.payments.PaymentsUnavailableException;
@@ -111,6 +112,10 @@ public class OrderController {
                 .onErrorResume(AttemptConflictException.class, e -> {
                     LOG.warn("Покупка отменена: конфликт попытки: {}", e.getMessage());
                     return Mono.just("redirect:/cart/items?paymentError=attempt-conflict");
+                })
+                .onErrorResume(CheckoutRestartException.class, e -> {
+                    LOG.warn("Покупка прервана, подготовка не завершена: {}", e.getErrorCode());
+                    return Mono.just("redirect:/cart/items?paymentError=" + e.getErrorCode());
                 });
     }
 }

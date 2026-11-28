@@ -261,6 +261,20 @@ class CartControllerTest {
                 .value(html -> assertThat(html).contains("сервис платежей отклонил сумму"));
     }
 
+    @Test
+    void getCartShowsMessageFromCheckoutRestartRedirect() {
+        CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+
+        authed().get()
+                .uri("/cart/items?paymentError=checkout-retry")
+                .exchange()
+                .expectStatus()
+                .isOk()
+                .expectBody(String.class)
+                .value(html -> assertThat(html).contains("Не удалось подготовить заказ. Повторите покупку."));
+    }
+
     @TestConfiguration
     @EnableWebFluxSecurity
     static class TestSecurityConfig {

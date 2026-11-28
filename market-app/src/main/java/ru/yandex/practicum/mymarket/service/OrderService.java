@@ -248,6 +248,22 @@ public class OrderService {
     }
 
     /**
+     * Отмечает ожидающий заказ терминальным статусом отказа.
+     * Переход разрешён из {@code AWAITING_PAYMENT} или {@code PAYMENT_TIMEOUT}.
+     *
+     * @param orderId идентификатор заказа
+     * @param status  терминальный статус отказа
+     * @return {@code true}, если статус переведён
+     */
+    @Transactional
+    public Mono<Boolean> markFailure(long orderId, String status) {
+        return orderRepository
+                .transitionStatus(
+                        orderId, status, List.of(Status.AWAITING_PAYMENT.name(), Status.PAYMENT_TIMEOUT.name()))
+                .map(updated -> updated != null && updated > 0);
+    }
+
+    /**
      * Сохраняет заказ и его позиции.
      *
      * @param items     позиции заказа без идентификатора заказа

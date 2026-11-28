@@ -1,5 +1,6 @@
 package ru.yandex.practicum.mymarket.service;
 
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
@@ -9,11 +10,12 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.model.CheckoutAttempt;
+import ru.yandex.practicum.mymarket.model.Order;
 import ru.yandex.practicum.mymarket.model.User;
 import ru.yandex.practicum.mymarket.payments.AttemptConflictException;
+import ru.yandex.practicum.mymarket.payments.CheckoutRestartException;
 import ru.yandex.practicum.mymarket.payments.InsufficientFundsException;
 import ru.yandex.practicum.mymarket.payments.InvalidPaymentRequestException;
-import ru.yandex.practicum.mymarket.payments.PaymentResult;
 import ru.yandex.practicum.mymarket.payments.PaymentsGateway;
 import ru.yandex.practicum.mymarket.payments.PaymentsUnavailableException;
 import ru.yandex.practicum.mymarket.repository.CheckoutAttemptRepository;
@@ -43,6 +45,7 @@ public class CheckoutService {
     private final OrderService orderService;
     private final CheckoutAttemptRepository checkoutAttemptRepository;
     private final CheckoutPreparationService checkoutPreparationService;
+    private final CheckoutFinalizationService checkoutFinalizationService;
     private final PaymentsGateway paymentsGateway;
     private final CurrentUserProvider currentUserProvider;
 
@@ -50,11 +53,13 @@ public class CheckoutService {
             OrderService orderService,
             CheckoutAttemptRepository checkoutAttemptRepository,
             CheckoutPreparationService checkoutPreparationService,
+            CheckoutFinalizationService checkoutFinalizationService,
             PaymentsGateway paymentsGateway,
             CurrentUserProvider currentUserProvider) {
         this.orderService = orderService;
         this.checkoutAttemptRepository = checkoutAttemptRepository;
         this.checkoutPreparationService = checkoutPreparationService;
+        this.checkoutFinalizationService = checkoutFinalizationService;
         this.paymentsGateway = paymentsGateway;
         this.currentUserProvider = currentUserProvider;
     }
@@ -126,7 +131,45 @@ public class CheckoutService {
             return Mono.error(new AttemptConflictException("Checkout attempt is already finalized"));
         }
         if (existing.getOrderId() == null) {
-            return Mono.error(new AttemptConflictException("Checkout attempt is still being created"));
+            return orderService
+                    .findByAttemptId(existing.getAttemptId())
+                    .flatMap(order -> orderService
+                            .prepareRetryOrder(order.getId(), user.getId(), existing.getAttemptId())
+                            .flatMap(prepared -> {
+                                if (existing.getPaymentAmount() != null
+                                        && existing.getPaymentAmount() != prepared.total()) {
+                                    return Mono.error(new AttemptConflictException("Checkout amount has changed"));
+                                }
+                                return checkoutPreparationService
+                                        .attachOrder(existing, order.getId())
+                                        .flatMap(ignored ->
+                                                payAndFinish(user, existing, order.getId(), prepared.total()));
+                            }))
+                    .switchIfEmpty(Mono.defer(() -> {
+                        if (existing.getPaymentBalance() != null) {
+                            return Mono.error(
+                                    new AttemptConflictException("Checkout attempt has payment result without order"));
+                        }
+                        return checkoutAttemptRepository
+                                .transitionStatus(
+                                        existing.getId(),
+                                        CheckoutAttempt.Status.PREPARATION_FAILED.name(),
+                                        null,
+                                        null,
+                                        null,
+                                        null,
+                                        List.of(
+                                                CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                                CheckoutAttempt.Status.PAYMENT_TIMEOUT.name()))
+                                .flatMap(updated -> {
+                                    if (updated == null || updated == 0) {
+                                        return Mono.error(new AttemptConflictException(
+                                                "Checkout attempt is no longer resumable"));
+                                    }
+                                    return Mono.error(new CheckoutRestartException(
+                                            existing.getAttemptId(), "checkout-retry", null));
+                                });
+                    }));
         }
         return orderService
                 .prepareRetryOrder(existing.getOrderId(), user.getId(), existing.getAttemptId())
@@ -141,84 +184,35 @@ public class CheckoutService {
     private Mono<CheckoutResult> payAndFinish(User user, CheckoutAttempt attempt, Long orderId, long amount) {
         return paymentsGateway
                 .pay(user.getId(), amount, attempt.getAttemptId())
-                .flatMap(result -> orderService
-                        .finalizePaidOrder(orderId, user.getId())
-                        .doOnNext(updated -> {
-                            if (!Boolean.TRUE.equals(updated)) {
-                                LOG.warn("Order already finalized amount={} orderId={}", amount, orderId);
-                            }
-                        })
-                        .onErrorResume(error -> {
-                            LOG.error("PAYMENT_SUCCEEDED_ORDER_FAILED amount={} orderId={}", amount, orderId, error);
-                            return Mono.error(error);
-                        })
-                        .flatMap(updated -> transition(attempt, CheckoutAttempt.Status.PAID.name(), null, result)
-                                .thenReturn(new CheckoutResult(orderId, attempt.getAttemptId()))))
+                .flatMap(result -> checkoutFinalizationService
+                        .finishPaid(orderId, attempt.getId(), user.getId(), result)
+                        .thenReturn(new CheckoutResult(orderId, attempt.getAttemptId())))
                 .onErrorResume(
                         InsufficientFundsException.class,
-                        error -> failOrderAndAttempt(orderId, attempt, CheckoutAttempt.Status.INSUFFICIENT_FUNDS.name())
+                        error -> checkoutFinalizationService
+                                .finishFailure(
+                                        orderId,
+                                        attempt.getId(),
+                                        user.getId(),
+                                        Order.Status.INSUFFICIENT_FUNDS,
+                                        CheckoutAttempt.Status.INSUFFICIENT_FUNDS)
                                 .then(Mono.error(error)))
                 .onErrorResume(
                         InvalidPaymentRequestException.class,
-                        error -> failOrderAndAttempt(orderId, attempt, CheckoutAttempt.Status.INSUFFICIENT_FUNDS.name())
+                        error -> checkoutFinalizationService
+                                .finishFailure(
+                                        orderId,
+                                        attempt.getId(),
+                                        user.getId(),
+                                        Order.Status.INVALID_PAYMENT_REQUEST,
+                                        CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST)
                                 .then(Mono.error(error)))
                 .onErrorResume(
                         PaymentsUnavailableException.class,
-                        error -> markTimeoutOrderAndAttempt(orderId, attempt)
+                        error -> checkoutFinalizationService
+                                .finishTimeout(orderId, attempt.getId(), user.getId())
                                 .then(Mono.error(new CheckoutRetryException(
                                         attempt.getAttemptId(), "payments-unavailable", error))));
-    }
-
-    private Mono<Void> markTimeoutOrderAndAttempt(long orderId, CheckoutAttempt attempt) {
-        return orderService
-                .markPaymentTimeout(orderId)
-                .doOnNext(updated -> {
-                    if (!Boolean.TRUE.equals(updated)) {
-                        LOG.warn("Order already finalized or not awaiting orderId={}", orderId);
-                    }
-                })
-                .onErrorResume(error -> {
-                    LOG.error(
-                            "CHECKOUT_TIMEOUT_MARK_FAILED orderId={} attemptId={}",
-                            orderId,
-                            attempt.getAttemptId(),
-                            error);
-                    return Mono.just(false);
-                })
-                .then(transition(attempt, CheckoutAttempt.Status.PAYMENT_TIMEOUT.name(), attempt.getUserId(), null))
-                .then();
-    }
-
-    private Mono<Void> failOrderAndAttempt(long orderId, CheckoutAttempt attempt, String status) {
-        return orderService
-                .markInsufficientFunds(orderId)
-                .doOnNext(updated -> {
-                    if (!Boolean.TRUE.equals(updated)) {
-                        LOG.warn(
-                                "Order already finalized amount={} orderId={} status={}",
-                                attempt.getPaymentAmount(),
-                                orderId,
-                                status);
-                    }
-                })
-                .then(transition(attempt, status, null, null))
-                .onErrorResume(error -> {
-                    LOG.error(
-                            "CHECKOUT_CLEANUP_FAILED orderId={} attemptId={}", orderId, attempt.getAttemptId(), error);
-                    return Mono.empty();
-                })
-                .then();
-    }
-
-    private Mono<Integer> transition(CheckoutAttempt attempt, String status, Long activeUserId, PaymentResult result) {
-        return checkoutAttemptRepository.transitionStatus(
-                attempt.getId(),
-                status,
-                activeUserId,
-                attempt.getOrderId(),
-                result == null ? null : result.amount(),
-                result == null ? null : result.balance(),
-                attempt.getStatus());
     }
 
     private boolean isResumable(String status) {
