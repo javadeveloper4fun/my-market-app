@@ -10,7 +10,10 @@ import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.server.SecurityWebFilterChain;
+import org.springframework.security.web.server.authentication.logout.DelegatingServerLogoutHandler;
 import org.springframework.security.web.server.authentication.logout.RedirectServerLogoutSuccessHandler;
+import org.springframework.security.web.server.authentication.logout.SecurityContextServerLogoutHandler;
+import org.springframework.security.web.server.authentication.logout.WebSessionServerLogoutHandler;
 import org.springframework.security.web.server.csrf.CookieServerCsrfTokenRepository;
 
 /**
@@ -72,8 +75,10 @@ public class SecurityConfig {
                         .anyExchange()
                         .authenticated())
                 .formLogin(form -> form.loginPage("/login"))
-                .logout(logout ->
-                        logout.logoutUrl("/logout").logoutSuccessHandler(redirectServerLogoutSuccessHandler()))
+                .logout(logout -> logout.logoutUrl("/logout")
+                        .logoutHandler(new DelegatingServerLogoutHandler(
+                                new SecurityContextServerLogoutHandler(), new WebSessionServerLogoutHandler()))
+                        .logoutSuccessHandler(redirectServerLogoutSuccessHandler()))
                 .oauth2Client(Customizer.withDefaults());
 
         return http.build();

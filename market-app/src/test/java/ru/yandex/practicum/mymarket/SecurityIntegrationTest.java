@@ -6,6 +6,7 @@ import static org.springframework.security.test.web.reactive.server.SecurityMock
 import static org.springframework.security.test.web.reactive.server.SecurityMockServerConfigurers.springSecurity;
 
 import java.math.BigDecimal;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -16,6 +17,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.reactive.server.WebTestClient;
+import org.springframework.test.web.reactive.server.WebTestClientConfigurer;
+import org.springframework.web.server.WebSession;
 import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.Order;
@@ -257,6 +260,39 @@ class SecurityIntegrationTest extends DatabaseResetTest {
                 .isOk()
                 .expectBody(String.class)
                 .value(html -> assertThat(html).contains("name=\"username\"").contains("name=\"password\""));
+    }
+
+    @Test
+    void logoutInvalidatesWebSession() {
+        AtomicReference<WebSession> sessionRef = new AtomicReference<>();
+        WebTestClientConfigurer sessionConfigurer =
+                (builder, httpHandlerBuilder, connector) -> httpHandlerBuilder.filters(filters -> filters.add(
+                        0,
+                        (exchange, chain) -> exchange.getSession().flatMap(session -> {
+                            session.getAttributes().put("marker", "value");
+                            sessionRef.set(session);
+                            return chain.filter(exchange);
+                        })));
+        WebTestClient sessionClient = WebTestClient.bindToApplicationContext(context)
+                .apply(springSecurity())
+                .configureClient()
+                .apply(sessionConfigurer)
+                .build();
+
+        sessionClient
+                .mutateWith(mockUser("user1").roles("USER"))
+                .mutateWith(csrf())
+                .post()
+                .uri("/logout")
+                .exchange()
+                .expectStatus()
+                .is3xxRedirection()
+                .expectHeader()
+                .value("Location", location -> assertThat(location).isEqualTo("/"));
+
+        assertThat(sessionRef.get()).isNotNull();
+        assertThat(sessionRef.get().getAttributes()).doesNotContainKey("marker");
+        assertThat(sessionRef.get().isStarted()).isFalse();
     }
 
     private void seedUser(String username) {
