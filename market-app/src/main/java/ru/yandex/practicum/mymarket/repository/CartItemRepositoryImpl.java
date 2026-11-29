@@ -5,6 +5,13 @@ import java.util.Locale;
 import org.springframework.r2dbc.core.DatabaseClient;
 import reactor.core.publisher.Mono;
 
+/**
+ * Реализация диалекто-зависимого UPSERT для позиций корзины.
+ *
+ * <p>Поддерживаются только H2 и PostgreSQL: оба диалекта требуют разный синтаксис UPSERT,
+ * поэтому единый SQL невозможен. Неизвестный диалект приводит к осознанному
+ * {@link IllegalStateException} при создании бина, чтобы не выполнить некорректный запрос.
+ */
 class CartItemRepositoryImpl implements CartItemRepositoryCustom {
 
     private final DatabaseClient databaseClient;
