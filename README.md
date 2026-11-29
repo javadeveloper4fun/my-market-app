@@ -107,4 +107,5 @@ docker compose -f docker-compose.yml -f docker-compose.prebuilt.yml up -d --buil
 - `payments-service` проверяет JWT как OAuth2 Resource Server realm Keycloak, но не ограничивает вызовы только клиентом `market-app`: любой валидный JWT realm принимается. Для production нужно ограничивать `azp`/`client_id` или отдельный audience/scope.
 - `X-User-Id` — доверенный заголовок, который выставляет `market-app`; payments-service не сверяет его с `sub`/claim JWT. Клиент с валидным JWT realm может подменить заголовок — для production нужен маппинг пользователя из токена.
 - Rate limiting на `POST /buy` и других пишущих эндпоинтах отсутствует; `uq_checkout_active_user` защищает от двух активных попыток, но не от DoS по CPU/БД.
+- `spring.liquibase.contexts: test` задан и в `application-test.yml`, и в `application-testcontainers.yml`: общий перенос в `application.yml` небезопасен, потому что исключил бы seed-changeset из основного профиля.
 - Redis используется как cache-aside для каталога; количество товара в корзине всегда читается из БД.
