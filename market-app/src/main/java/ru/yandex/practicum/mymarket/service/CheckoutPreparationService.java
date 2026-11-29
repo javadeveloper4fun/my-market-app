@@ -79,6 +79,20 @@ public class CheckoutPreparationService {
                                 })));
     }
 
+    /**
+     * Привязывает заказ к попытке.
+     *
+     * <p>Метод вызывается из {@link CheckoutService#checkout(String)} через
+     * прокси, поэтому {@code @Transactional} открывает write-транзакцию даже
+     * при вызове из read-only контекста. При внутреннем вызове из
+     * {@link #prepareNewAttempt(Long, String)} аннотация не применяется, но
+     * write-транзакция уже открыта вызывающим методом.
+     *
+     * @param attempt попытка оплаты
+     * @param orderId идентификатор заказа
+     * @return идентификатор привязанного заказа
+     */
+    @Transactional
     public Mono<Long> attachOrder(CheckoutAttempt attempt, Long orderId) {
         return checkoutAttemptRepository
                 .attachOrderIfNull(attempt.getId(), orderId)
