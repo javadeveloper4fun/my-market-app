@@ -15,6 +15,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webflux.test.autoconfigure.WebFluxTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
+import org.springframework.http.MediaType;
 import org.springframework.security.config.annotation.web.reactive.EnableWebFluxSecurity;
 import org.springframework.security.config.web.server.ServerHttpSecurity;
 import org.springframework.security.web.server.SecurityWebFilterChain;
@@ -242,6 +243,23 @@ class OrderControllerTest {
                 .location("/orders/42?newOrder=true");
 
         verify(checkoutService).checkout("attempt-9");
+    }
+
+    @Test
+    void buyReadsAttemptIdFromFormBody() {
+        when(checkoutService.checkout("attempt-body")).thenReturn(Mono.just(new CheckoutResult(42L, "attempt-body")));
+
+        authed().post()
+                .uri("/buy")
+                .contentType(MediaType.APPLICATION_FORM_URLENCODED)
+                .bodyValue("attemptId=attempt-body")
+                .exchange()
+                .expectStatus()
+                .is3xxRedirection()
+                .expectHeader()
+                .location("/orders/42?newOrder=true");
+
+        verify(checkoutService).checkout("attempt-body");
     }
 
     @Test

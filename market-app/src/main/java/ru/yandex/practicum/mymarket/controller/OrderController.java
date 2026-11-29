@@ -5,10 +5,12 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import reactor.core.publisher.Mono;
+import ru.yandex.practicum.mymarket.dto.BuyForm;
 import ru.yandex.practicum.mymarket.payments.AttemptConflictException;
 import ru.yandex.practicum.mymarket.payments.CheckoutRestartException;
 import ru.yandex.practicum.mymarket.payments.InsufficientFundsException;
@@ -80,13 +82,13 @@ public class OrderController {
     /**
      * Оформляет покупку.
      *
-     * @param attemptId идентификатор предыдущей попытки после таймаута
+     * @param form форма покупки с необязательным идентификатором попытки
      * @return редирект на заказ или корзину
      */
     @PostMapping("/buy")
-    public Mono<String> buy(@RequestParam(name = "attemptId", required = false) String attemptId) {
+    public Mono<String> buy(@ModelAttribute BuyForm form) {
         return checkoutService
-                .checkout(attemptId)
+                .checkout(form.getAttemptId())
                 .map(result -> "redirect:/orders/" + result.orderId() + "?newOrder=true")
                 .onErrorResume(EmptyCartException.class, e -> {
                     LOG.warn("Покупка отменена: корзина пуста: {}", e.getMessage());
