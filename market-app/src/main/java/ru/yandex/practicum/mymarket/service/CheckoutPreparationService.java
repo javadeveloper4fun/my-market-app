@@ -27,16 +27,6 @@ public class CheckoutPreparationService {
         this.orderService = orderService;
     }
 
-    @Transactional
-    public Mono<CheckoutPreparation> prepare(CheckoutAttempt attempt, PreparedOrder prepared, Long userId) {
-        return checkoutAttemptRepository
-                .save(attempt)
-                .flatMap(saved -> orderService
-                        .createAwaitingOrder(prepared, userId, saved.getAttemptId())
-                        .flatMap(orderId -> attachOrder(saved, orderId)
-                                .map(ignored -> new CheckoutPreparation(saved, orderId, prepared.total()))));
-    }
-
     /**
      * Резервирует активную попытку и готовит заказ в одной транзакции.
      *
