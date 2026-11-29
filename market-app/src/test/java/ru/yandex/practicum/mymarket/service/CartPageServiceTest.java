@@ -12,9 +12,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import reactor.core.publisher.Mono;
 import ru.yandex.practicum.mymarket.dto.CartPage;
 import ru.yandex.practicum.mymarket.dto.ItemDto;
+import ru.yandex.practicum.mymarket.model.CheckoutAttempt;
 import ru.yandex.practicum.mymarket.model.User;
 import ru.yandex.practicum.mymarket.payments.PaymentsGateway;
 import ru.yandex.practicum.mymarket.payments.PaymentsUnavailableException;
+import ru.yandex.practicum.mymarket.repository.CheckoutAttemptRepository;
 import ru.yandex.practicum.mymarket.security.CurrentUserProvider;
 
 /**
@@ -36,6 +38,9 @@ class CartPageServiceTest {
     @Mock
     private CurrentUserProvider currentUserProvider;
 
+    @Mock
+    private CheckoutAttemptRepository checkoutAttemptRepository;
+
     @InjectMocks
     private CartPageService cartPageService;
 
@@ -45,6 +50,7 @@ class CartPageServiceTest {
         user.setId(1L);
         user.setUsername("u");
         when(currentUserProvider.getCurrentUser()).thenReturn(Mono.just(user));
+        when(checkoutAttemptRepository.findByActiveUserId(1L)).thenReturn(Mono.empty());
     }
 
     @Test
@@ -94,6 +100,31 @@ class CartPageServiceTest {
 
         assertThat(view.canPay()).isFalse();
         assertThat(view.insufficientFunds()).isFalse();
+    }
+
+    @Test
+    void exposesAttemptIdForResumableAttempt() {
+        when(cartService.getCart(1L)).thenReturn(Mono.just(cart(4500L)));
+        when(paymentsGateway.getBalance(1L)).thenReturn(Mono.just(10_000L));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-9", 1L);
+        when(checkoutAttemptRepository.findByActiveUserId(1L)).thenReturn(Mono.just(attempt));
+
+        var view = cartPageService.getCartView().block();
+
+        assertThat(view.attemptId()).isEqualTo("attempt-9");
+    }
+
+    @Test
+    void hidesAttemptIdForTerminalAttempt() {
+        when(cartService.getCart(1L)).thenReturn(Mono.just(cart(4500L)));
+        when(paymentsGateway.getBalance(1L)).thenReturn(Mono.just(10_000L));
+        CheckoutAttempt attempt = new CheckoutAttempt("attempt-paid", 1L);
+        attempt.setStatus(CheckoutAttempt.Status.PAID.name());
+        when(checkoutAttemptRepository.findByActiveUserId(1L)).thenReturn(Mono.just(attempt));
+
+        var view = cartPageService.getCartView().block();
+
+        assertThat(view.attemptId()).isNull();
     }
 
     private CartPage cart(long total) {

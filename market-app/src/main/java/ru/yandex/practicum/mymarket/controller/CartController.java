@@ -74,8 +74,7 @@ public class CartController {
         model.addAttribute("balance", view.balance());
         model.addAttribute("canPay", view.canPay());
         model.addAttribute("insufficientFunds", view.insufficientFunds());
-        String attemptIdForForm = "manual-review-required".equals(paymentError) ? null : attemptId;
-        model.addAttribute("attemptId", attemptIdForForm);
+        model.addAttribute("attemptId", view.attemptId());
         model.addAttribute("paymentMessage", paymentMessage(view, paymentError, attemptId));
     }
 

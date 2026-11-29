@@ -70,11 +70,11 @@ class CartControllerTest {
     @Test
     void getCartKeepsAttemptIdForRetry() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, "attempt-9")));
         CartController controller = new CartController(cartService, cartPageService, currentUserProvider);
         ExtendedModelMap model = new ExtendedModelMap();
 
-        controller.getCart(model, "payments-unavailable", "attempt-9").block();
+        controller.getCart(model, "payments-unavailable", "attempt-from-url").block();
 
         assertThat(model.get("attemptId")).isEqualTo("attempt-9");
         assertThat(model.get("paymentMessage"))
@@ -84,7 +84,7 @@ class CartControllerTest {
     @Test
     void getCartShowsMessageFromAttemptConflictRedirect() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items?paymentError=attempt-conflict")
@@ -99,7 +99,7 @@ class CartControllerTest {
     void getCartRendersCartView() {
         ItemDto item = new ItemDto(1L, "Куртка", "Описание", "images/jacket.jpg", 4500L, 2);
         CartPage cart = new CartPage(List.of(item), 9000L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items")
@@ -122,7 +122,7 @@ class CartControllerTest {
     void postCartRendersCartView() {
         when(cartService.applyAction(eq(1L), eq(Action.DELETE), eq(1L))).thenReturn(Mono.empty());
         when(cartPageService.getCartView())
-                .thenReturn(Mono.just(new CartView(new CartPage(List.of(), 0L), 10_000L, null)));
+                .thenReturn(Mono.just(new CartView(new CartPage(List.of(), 0L), 10_000L, null, null)));
 
         authed().post()
                 .uri("/cart/items?id=1&action=DELETE")
@@ -160,7 +160,7 @@ class CartControllerTest {
     @Test
     void getCartShowsBalanceAndEnablesBuyWhenFundsSufficient() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items")
@@ -178,7 +178,7 @@ class CartControllerTest {
     @Test
     void getCartDisablesBuyWhenFundsAreInsufficient() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 1000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 1000L, null, null)));
 
         authed().get()
                 .uri("/cart/items")
@@ -196,7 +196,7 @@ class CartControllerTest {
     void getCartShowsMessageWhenPaymentsAreUnavailable() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
         when(cartPageService.getCartView())
-                .thenReturn(Mono.just(new CartView(cart, null, CartPageService.PAYMENTS_UNAVAILABLE_MESSAGE)));
+                .thenReturn(Mono.just(new CartView(cart, null, CartPageService.PAYMENTS_UNAVAILABLE_MESSAGE, null)));
 
         authed().get()
                 .uri("/cart/items")
@@ -215,7 +215,7 @@ class CartControllerTest {
     @Test
     void getCartShowsMessageFromPaymentErrorRedirect() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items?paymentError=payments-unavailable")
@@ -233,7 +233,7 @@ class CartControllerTest {
     @Test
     void getCartShowsMessageFromInsufficientFundsRedirect() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items?paymentError=insufficient-funds")
@@ -250,7 +250,7 @@ class CartControllerTest {
     @Test
     void getCartShowsMessageFromInvalidPaymentRequestRedirect() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items?paymentError=invalid-request")
@@ -264,7 +264,7 @@ class CartControllerTest {
     @Test
     void getCartShowsMessageFromCheckoutRestartRedirect() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items?paymentError=checkout-retry")
@@ -278,7 +278,7 @@ class CartControllerTest {
     @Test
     void getCartShowsMessageFromManualReviewRedirect() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
 
         authed().get()
                 .uri("/cart/items?paymentError=manual-review-required&attemptId=attempt-123")
@@ -293,7 +293,7 @@ class CartControllerTest {
     @Test
     void getCartDoesNotPassAttemptIdToModelForManualReview() {
         CartPage cart = new CartPage(List.of(new ItemDto(1L, "Куртка", "", "img.jpg", 4500L, 1)), 4500L);
-        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null)));
+        when(cartPageService.getCartView()).thenReturn(Mono.just(new CartView(cart, 10_000L, null, null)));
         CartController controller = new CartController(cartService, cartPageService, currentUserProvider);
         ExtendedModelMap model = new ExtendedModelMap();
 

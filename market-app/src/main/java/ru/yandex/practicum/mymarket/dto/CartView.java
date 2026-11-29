@@ -6,8 +6,9 @@ package ru.yandex.practicum.mymarket.dto;
  * @param cart         содержимое корзины
  * @param balance      баланс или {@code null}, если сервис недоступен
  * @param paymentError сообщение об ошибке платежей или {@code null}
+ * @param attemptId    идентификатор активной resumable-попытки или {@code null}
  */
-public record CartView(CartPage cart, Long balance, String paymentError) {
+public record CartView(CartPage cart, Long balance, String paymentError, String attemptId) {
 
     /**
      * Можно ли показать активную кнопку покупки.
