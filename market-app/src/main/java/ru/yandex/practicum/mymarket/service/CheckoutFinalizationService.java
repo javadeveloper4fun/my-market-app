@@ -37,7 +37,7 @@ public class CheckoutFinalizationService {
     public Mono<Void> finishPaid(long orderId, Long attemptId, Long userId, PaymentResult result) {
         return orderService
                 .finalizePaidOrder(orderId, userId)
-                .flatMap(orderFinalizedNow -> checkoutAttemptRepository
+                .flatMap(ignored -> checkoutAttemptRepository
                         .transitionStatus(
                                 attemptId,
                                 CheckoutAttempt.Status.PAID.name(),
@@ -63,8 +63,7 @@ public class CheckoutFinalizationService {
                                         });
                             }
                             return Mono.empty();
-                        })
-                        .then(Mono.defer(() -> orderFinalizedNow ? Mono.empty() : Mono.empty())));
+                        }));
     }
 
     @Transactional
