@@ -36,10 +36,15 @@ public interface CheckoutAttemptRepository extends ReactiveCrudRepository<Checko
     Mono<CheckoutAttempt> findByActiveUserId(Long userId);
 
     /**
-     * Выполняет условный переход статуса с сохранением полезной нагрузки.
+     * Выполняет условный переход статуса с атомарным обновлением полезной нагрузки.
      *
-     * <p>Передаваемые значения orderId/paymentAmount/paymentBalance не затирают
-     * уже сохранённые, если равны null. CAST нужен для NULL-биндов на PostgreSQL.
+     * <p>Если {@code newStatus} совпадает с {@code expectedStatus}, запрос не меняет статус,
+     * а атомарно обновляет полезную нагрузку и подтверждает, что попытка ещё жива. Это
+     * осознанная CAS-проверка, а не просто UPDATE.
+     *
+     * <p>{@code payment_amount}, {@code order_id}, {@code payment_balance} обновляются только
+     * при ненулевых параметрах: передаваемые значения не затирают уже сохранённые, если равны
+     * {@code null}. CAST нужен для NULL-биндов на PostgreSQL.
      *
      * @param id             идентификатор попытки
      * @param newStatus      новый статус
@@ -67,8 +72,16 @@ public interface CheckoutAttemptRepository extends ReactiveCrudRepository<Checko
             @Param("expectedStatus") String expectedStatus);
 
     /**
-     * Выполняет условный переход статуса с сохранением полезной нагрузки.
+     * Выполняет условный переход статуса с атомарным обновлением полезной нагрузки.
      * Статус должен быть одним из переданных {@code expectedStatuses}.
+     *
+     * <p>Если {@code newStatus} совпадает с одним из {@code expectedStatuses}, запрос не меняет
+     * статус, а атомарно обновляет полезную нагрузку и подтверждает, что попытка ещё жива. Это
+     * осознанная CAS-проверка, а не просто UPDATE.
+     *
+     * <p>{@code payment_amount}, {@code order_id}, {@code payment_balance} обновляются только
+     * при ненулевых параметрах: передаваемые значения не затирают уже сохранённые, если равны
+     * {@code null}. CAST нужен для NULL-биндов на PostgreSQL.
      *
      * @param id             идентификатор попытки
      * @param newStatus      новый статус
