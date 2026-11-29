@@ -74,50 +74,60 @@ public class CheckoutService {
         return currentUserProvider
                 .getCurrentUser()
                 .switchIfEmpty(Mono.error(UserNotAuthenticatedException::new))
-                .flatMap(user -> {
-                    if (attemptId == null || attemptId.isBlank()) {
-                        return startAttempt(user, UUID.randomUUID().toString());
-                    }
-                    return checkoutAttemptRepository
-                            .findByAttemptId(attemptId)
-                            .flatMap(existing -> resumeAttempt(user, existing))
-                            .switchIfEmpty(Mono.defer(
-                                    () -> startAttempt(user, UUID.randomUUID().toString())));
-                });
+                .flatMap(user -> findRequestedAttempt(user, attemptId)
+                        .flatMap(existing -> resumeAttempt(user, existing))
+                        .switchIfEmpty(Mono.defer(() -> findActiveResumableAttempt(user)
+                                .flatMap(existing -> resumeAttempt(user, existing))
+                                .switchIfEmpty(Mono.defer(() ->
+                                        startAttempt(user, UUID.randomUUID().toString()))))));
     }
 
-    private Mono<CheckoutResult> startAttempt(User user, String attemptId) {
-        return orderService.prepareOrder(user.getId()).flatMap(prepared -> {
-            CheckoutAttempt attempt = new CheckoutAttempt(attemptId, user.getId());
-            attempt.setPaymentAmount(prepared.total());
-            return checkoutPreparationService
-                    .prepare(attempt, prepared, user.getId())
-                    .flatMap(preparation ->
-                            payAndFinish(user, preparation.attempt(), preparation.orderId(), prepared.total()))
-                    .onErrorResume(DuplicateKeyException.class, error -> handleDuplicate(user, attempt, error));
+    private Mono<CheckoutAttempt> findRequestedAttempt(User user, String attemptId) {
+        if (attemptId == null || attemptId.isBlank()) {
+            return Mono.empty();
+        }
+        return checkoutAttemptRepository.findByAttemptId(attemptId).flatMap(existing -> {
+            if (!Objects.equals(existing.getUserId(), user.getId()) || !isResumable(existing.getStatus())) {
+                LOG.warn(
+                        "Игнорирую устаревший или чужой attemptId={}, userId={}, status={}",
+                        attemptId,
+                        user.getId(),
+                        existing.getStatus());
+                return Mono.empty();
+            }
+            return Mono.just(existing);
         });
     }
 
-    private Mono<CheckoutResult> handleDuplicate(User user, CheckoutAttempt attempt, DuplicateKeyException error) {
+    private Mono<CheckoutAttempt> findActiveResumableAttempt(User user) {
+        return checkoutAttemptRepository
+                .findByActiveUserId(user.getId())
+                .filter(existing -> isResumable(existing.getStatus()));
+    }
+
+    private Mono<CheckoutResult> startAttempt(User user, String attemptId) {
+        return checkoutPreparationService
+                .prepareNewAttempt(user.getId(), attemptId)
+                .flatMap(preparation ->
+                        payAndFinish(user, preparation.attempt(), preparation.orderId(), preparation.total()))
+                .onErrorResume(DuplicateKeyException.class, error -> handleDuplicate(user, attemptId, error));
+    }
+
+    private Mono<CheckoutResult> handleDuplicate(User user, String attemptId, DuplicateKeyException error) {
         String constraint = constraintName(error);
         if (constraint == null) {
             return Mono.error(error);
         }
         if (constraint.contains("uq_checkout_attempt_id")) {
             return checkoutAttemptRepository
-                    .findByAttemptId(attempt.getAttemptId())
+                    .findByAttemptId(attemptId)
                     .flatMap(existing -> resumeAttempt(user, existing))
                     .switchIfEmpty(Mono.error(error));
         }
         if (constraint.contains("uq_checkout_active_user")) {
             return checkoutAttemptRepository
                     .findByActiveUserId(user.getId())
-                    .flatMap(existing -> {
-                        if (!Objects.equals(existing.getAttemptId(), attempt.getAttemptId())) {
-                            return Mono.error(new AttemptConflictException("Another checkout is already in progress"));
-                        }
-                        return resumeAttempt(user, existing);
-                    })
+                    .flatMap(existing -> resumeAttempt(user, existing))
                     .switchIfEmpty(Mono.error(error));
         }
         return Mono.error(error);

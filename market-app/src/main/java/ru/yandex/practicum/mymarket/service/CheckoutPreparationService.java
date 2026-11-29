@@ -1,5 +1,6 @@
 package ru.yandex.practicum.mymarket.service;
 
+import java.util.List;
 import java.util.Objects;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,7 +17,7 @@ import ru.yandex.practicum.mymarket.repository.CheckoutAttemptRepository;
 @Transactional(readOnly = true)
 public class CheckoutPreparationService {
 
-    public record CheckoutPreparation(CheckoutAttempt attempt, Long orderId) {}
+    public record CheckoutPreparation(CheckoutAttempt attempt, Long orderId, long total) {}
 
     private final CheckoutAttemptRepository checkoutAttemptRepository;
     private final OrderService orderService;
@@ -32,8 +33,50 @@ public class CheckoutPreparationService {
                 .save(attempt)
                 .flatMap(saved -> orderService
                         .createAwaitingOrder(prepared, userId, saved.getAttemptId())
-                        .flatMap(orderId ->
-                                attachOrder(saved, orderId).map(ignored -> new CheckoutPreparation(saved, orderId))));
+                        .flatMap(orderId -> attachOrder(saved, orderId)
+                                .map(ignored -> new CheckoutPreparation(saved, orderId, prepared.total()))));
+    }
+
+    /**
+     * Резервирует активную попытку и готовит заказ в одной транзакции.
+     *
+     * <p>Попытка вставляется до чтения корзины: уникальный индекс по
+     * {@code active_user_id} не даёт двум параллельным запросам создать два
+     * оплачиваемых снимка одной корзины. Любая ошибка подготовки откатывает и
+     * попытку, и заказ.
+     *
+     * @param userId    идентификатор пользователя
+     * @param attemptId идентификатор новой попытки
+     * @return подготовленная попытка, заказ и сумма
+     */
+    @Transactional
+    public Mono<CheckoutPreparation> prepareNewAttempt(Long userId, String attemptId) {
+        CheckoutAttempt attempt = new CheckoutAttempt(attemptId, userId);
+        return checkoutAttemptRepository
+                .save(attempt)
+                .flatMap(saved -> orderService
+                        .prepareOrder(userId)
+                        .flatMap(prepared -> checkoutAttemptRepository
+                                .transitionStatus(
+                                        saved.getId(),
+                                        CheckoutAttempt.Status.AWAITING_PAYMENT.name(),
+                                        saved.getActiveUserId(),
+                                        null,
+                                        prepared.total(),
+                                        null,
+                                        List.of(CheckoutAttempt.Status.AWAITING_PAYMENT.name()))
+                                .flatMap(updated -> {
+                                    if (updated == null || updated == 0) {
+                                        return Mono.error(new AttemptConflictException(
+                                                "Checkout attempt is no longer resumable"));
+                                    }
+                                    saved.setPaymentAmount(prepared.total());
+                                    return orderService
+                                            .createAwaitingOrder(prepared, userId, attemptId)
+                                            .flatMap(orderId -> attachOrder(saved, orderId)
+                                                    .map(ignored ->
+                                                            new CheckoutPreparation(saved, orderId, prepared.total())));
+                                })));
     }
 
     public Mono<Long> attachOrder(CheckoutAttempt attempt, Long orderId) {

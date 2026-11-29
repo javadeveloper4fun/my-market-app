@@ -14,9 +14,13 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import reactor.core.publisher.Mono;
+import ru.yandex.practicum.mymarket.model.CartItem;
 import ru.yandex.practicum.mymarket.model.CheckoutAttempt;
+import ru.yandex.practicum.mymarket.model.Item;
 import ru.yandex.practicum.mymarket.model.OrderItem;
+import ru.yandex.practicum.mymarket.repository.CartItemRepository;
 import ru.yandex.practicum.mymarket.repository.CheckoutAttemptRepository;
+import ru.yandex.practicum.mymarket.repository.ItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderItemRepository;
 import ru.yandex.practicum.mymarket.repository.OrderRepository;
 import ru.yandex.practicum.mymarket.support.DatabaseResetTest;
@@ -35,6 +39,12 @@ class CheckoutPreparationH2IntegrationTest extends DatabaseResetTest {
 
     @Autowired
     private OrderRepository orderRepository;
+
+    @Autowired
+    private ItemRepository itemRepository;
+
+    @Autowired
+    private CartItemRepository cartItemRepository;
 
     @MockitoBean
     private OrderItemRepository orderItemRepository;
@@ -65,5 +75,35 @@ class CheckoutPreparationH2IntegrationTest extends DatabaseResetTest {
 
         assertThat(checkoutAttemptRepository.count().block()).isZero();
         assertThat(orderRepository.count().block()).isZero();
+    }
+
+    @Test
+    void newAttemptRollsBackWhenCartIsEmpty() {
+        assertThatThrownBy(() -> checkoutPreparationService
+                        .prepareNewAttempt(USER_ID, "attempt-empty")
+                        .block())
+                .isInstanceOf(EmptyCartException.class);
+
+        assertThat(checkoutAttemptRepository.count().block()).isZero();
+        assertThat(orderRepository.count().block()).isZero();
+    }
+
+    @Test
+    void newAttemptRollsBackWhenOrderItemSaveFails() {
+        when(orderItemRepository.save(any(OrderItem.class))).thenReturn(Mono.error(new RuntimeException("boom")));
+        Item item = itemRepository
+                .save(new Item("Куртка", "Тёплая", "images/jacket.jpg", new BigDecimal("1000")))
+                .block();
+        cartItemRepository.save(new CartItem(item.getId(), 1, USER_ID)).block();
+
+        assertThatThrownBy(() -> checkoutPreparationService
+                        .prepareNewAttempt(USER_ID, "attempt-new-rollback")
+                        .block())
+                .isInstanceOf(RuntimeException.class)
+                .hasMessage("boom");
+
+        assertThat(checkoutAttemptRepository.count().block()).isZero();
+        assertThat(orderRepository.count().block()).isZero();
+        assertThat(cartItemRepository.count().block()).isEqualTo(1L);
     }
 }

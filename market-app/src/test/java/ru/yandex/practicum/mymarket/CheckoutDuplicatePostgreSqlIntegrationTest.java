@@ -169,12 +169,7 @@ class CheckoutDuplicatePostgreSqlIntegrationTest extends DatabaseResetTest {
             start.countDown();
             List<String> locations = List.of(first.get(30, TimeUnit.SECONDS), second.get(30, TimeUnit.SECONDS));
 
-            assertThat(locations)
-                    .filteredOn(location -> location.contains("/orders/"))
-                    .hasSize(1);
-            assertThat(locations)
-                    .filteredOn(location -> location.contains("paymentError=attempt-conflict"))
-                    .hasSize(1);
+            assertThat(locations).allMatch(location -> location.contains("/orders/"));
         }
 
         assertThat(orderRepository.count().block()).isEqualTo(1L);
@@ -183,6 +178,25 @@ class CheckoutDuplicatePostgreSqlIntegrationTest extends DatabaseResetTest {
                 .isEqualTo("PAID");
         assertThat(cartItemRepository.count().block()).isZero();
         assertThat(payments.getBalance(user.getId()).block()).isEqualTo(INITIAL_BALANCE - PRICE);
+    }
+
+    @Test
+    void secondBuyAfterCompletedPurchaseDoesNotCreateAnotherOrderOrPayment() {
+        authed().post().uri("/buy").exchange().expectStatus().is3xxRedirection();
+        long balanceAfterFirstPurchase = payments.getBalance(user.getId()).block();
+
+        authed().post()
+                .uri("/buy")
+                .exchange()
+                .expectStatus()
+                .is3xxRedirection()
+                .expectHeader()
+                .value("Location", location -> assertThat(location).isEqualTo("/cart/items"));
+
+        assertThat(orderRepository.count().block()).isEqualTo(1L);
+        assertThat(checkoutAttemptRepository.count().block()).isEqualTo(1L);
+        assertThat(cartItemRepository.count().block()).isZero();
+        assertThat(payments.getBalance(user.getId()).block()).isEqualTo(balanceAfterFirstPurchase);
     }
 
     private String buyWithoutAttemptId(CountDownLatch ready, CountDownLatch start) throws Exception {
