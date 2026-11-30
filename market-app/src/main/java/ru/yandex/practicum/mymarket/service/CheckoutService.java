@@ -227,7 +227,6 @@ public class CheckoutService {
                                 .finishFailure(
                                         orderId,
                                         attempt.getId(),
-                                        user.getId(),
                                         Order.Status.INSUFFICIENT_FUNDS,
                                         CheckoutAttempt.Status.INSUFFICIENT_FUNDS)
                                 .then(Mono.error(error)))
@@ -237,7 +236,6 @@ public class CheckoutService {
                                 .finishFailure(
                                         orderId,
                                         attempt.getId(),
-                                        user.getId(),
                                         Order.Status.INVALID_PAYMENT_REQUEST,
                                         CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST)
                                 .then(Mono.error(error)))

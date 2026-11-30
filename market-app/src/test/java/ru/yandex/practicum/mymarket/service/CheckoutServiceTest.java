@@ -99,7 +99,7 @@ class CheckoutServiceTest {
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.error(new InsufficientFundsException()));
         when(checkoutFinalizationService.finishFailure(
-                        anyLong(), anyLong(), anyLong(), any(Order.Status.class), any(CheckoutAttempt.Status.class)))
+                        anyLong(), anyLong(), any(Order.Status.class), any(CheckoutAttempt.Status.class)))
                 .thenReturn(Mono.empty());
 
         assertThatThrownBy(() -> checkoutService.checkout(null).block()).isInstanceOf(InsufficientFundsException.class);
@@ -107,7 +107,6 @@ class CheckoutServiceTest {
         verify(checkoutFinalizationService)
                 .finishFailure(
                         eq(42L),
-                        eq(1L),
                         eq(1L),
                         eq(Order.Status.INSUFFICIENT_FUNDS),
                         eq(CheckoutAttempt.Status.INSUFFICIENT_FUNDS));
@@ -125,7 +124,7 @@ class CheckoutServiceTest {
         when(paymentsGateway.pay(eq(1L), eq(2000L), anyString()))
                 .thenReturn(Mono.error(new InvalidPaymentRequestException("bad amount")));
         when(checkoutFinalizationService.finishFailure(
-                        anyLong(), anyLong(), anyLong(), any(Order.Status.class), any(CheckoutAttempt.Status.class)))
+                        anyLong(), anyLong(), any(Order.Status.class), any(CheckoutAttempt.Status.class)))
                 .thenReturn(Mono.empty());
 
         assertThatThrownBy(() -> checkoutService.checkout(null).block())
@@ -134,7 +133,6 @@ class CheckoutServiceTest {
         verify(checkoutFinalizationService)
                 .finishFailure(
                         eq(42L),
-                        eq(1L),
                         eq(1L),
                         eq(Order.Status.INVALID_PAYMENT_REQUEST),
                         eq(CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST));
@@ -371,7 +369,6 @@ class CheckoutServiceTest {
         when(checkoutFinalizationService.finishFailure(
                         eq(42L),
                         eq(1L),
-                        eq(1L),
                         eq(Order.Status.INSUFFICIENT_FUNDS),
                         eq(CheckoutAttempt.Status.INSUFFICIENT_FUNDS)))
                 .thenReturn(Mono.empty());
@@ -382,7 +379,6 @@ class CheckoutServiceTest {
         verify(checkoutFinalizationService)
                 .finishFailure(
                         eq(42L),
-                        eq(1L),
                         eq(1L),
                         eq(Order.Status.INSUFFICIENT_FUNDS),
                         eq(CheckoutAttempt.Status.INSUFFICIENT_FUNDS));
@@ -405,7 +401,6 @@ class CheckoutServiceTest {
         when(checkoutFinalizationService.finishFailure(
                         eq(42L),
                         eq(1L),
-                        eq(1L),
                         eq(Order.Status.INVALID_PAYMENT_REQUEST),
                         eq(CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST)))
                 .thenReturn(Mono.empty());
@@ -416,7 +411,6 @@ class CheckoutServiceTest {
         verify(checkoutFinalizationService)
                 .finishFailure(
                         eq(42L),
-                        eq(1L),
                         eq(1L),
                         eq(Order.Status.INVALID_PAYMENT_REQUEST),
                         eq(CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST));

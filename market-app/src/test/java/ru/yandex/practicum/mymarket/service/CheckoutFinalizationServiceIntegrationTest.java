@@ -73,7 +73,6 @@ class CheckoutFinalizationServiceIntegrationTest extends DatabaseResetTest {
                         .finishFailure(
                                 orderId,
                                 attemptId,
-                                USER_ID,
                                 Order.Status.INSUFFICIENT_FUNDS,
                                 CheckoutAttempt.Status.INSUFFICIENT_FUNDS)
                         .block())
@@ -106,7 +105,6 @@ class CheckoutFinalizationServiceIntegrationTest extends DatabaseResetTest {
                 .finishFailure(
                         orderId,
                         attemptId,
-                        USER_ID,
                         Order.Status.INSUFFICIENT_FUNDS,
                         CheckoutAttempt.Status.INSUFFICIENT_FUNDS)
                 .block();
@@ -137,7 +135,6 @@ class CheckoutFinalizationServiceIntegrationTest extends DatabaseResetTest {
                 .finishFailure(
                         orderId,
                         attemptId,
-                        USER_ID,
                         Order.Status.INVALID_PAYMENT_REQUEST,
                         CheckoutAttempt.Status.INVALID_PAYMENT_REQUEST)
                 .block();
@@ -211,7 +208,6 @@ class CheckoutFinalizationServiceIntegrationTest extends DatabaseResetTest {
                         .finishFailure(
                                 orderId,
                                 attemptId,
-                                USER_ID,
                                 Order.Status.INSUFFICIENT_FUNDS,
                                 CheckoutAttempt.Status.INSUFFICIENT_FUNDS)
                         .block())

@@ -70,7 +70,7 @@ public class CheckoutFinalizationService {
     public Mono<Void> finishTimeout(long orderId, Long attemptId, Long userId) {
         return orderService
                 .markPaymentTimeout(orderId)
-                .flatMap(orderTimedOutNow -> checkoutAttemptRepository
+                .then(checkoutAttemptRepository
                         .transitionStatus(
                                 attemptId,
                                 CheckoutAttempt.Status.PAYMENT_TIMEOUT.name(),
@@ -101,7 +101,7 @@ public class CheckoutFinalizationService {
 
     @Transactional
     public Mono<Void> finishFailure(
-            long orderId, Long attemptId, Long userId, Order.Status orderStatus, CheckoutAttempt.Status attemptStatus) {
+            long orderId, Long attemptId, Order.Status orderStatus, CheckoutAttempt.Status attemptStatus) {
         return orderService
                 .markFailure(orderId, orderStatus.name())
                 .flatMap(orderUpdated -> {
